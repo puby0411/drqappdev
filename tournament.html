@@ -232,6 +232,23 @@ a.btn{text-decoration:none;color:inherit}
 :root[data-theme="light"] .cs-free{color:#1B6B55}
 :root[data-theme="light"] .cs-next{border-top-color:rgba(16,35,58,.16)}
 :root[data-theme="light"] .cs-nl span{background:rgba(16,35,58,.07)}
+.scs{display:inline-flex;gap:3px;flex:none}.scs .sc{width:34px}
+.swon{flex:none;min-width:22px;height:30px;display:inline-grid;place-items:center;border-radius:4px;background:var(--surface2);font-family:var(--display);font-weight:700;font-size:17px;font-variant-numeric:tabular-nums}
+.slot.win .swon{background:var(--accent);color:var(--accent-ink)}
+.grid-m:has(.match.team){grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+.tcat{border-top:1px solid var(--line);padding:4px 6px 6px 8px}
+.tcat.dec{background:var(--ball-soft)}
+.tch{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);padding:2px 0}
+.tch b{color:var(--court);font-weight:700}.tch .note{text-transform:none;letter-spacing:0}.tch .warn{color:var(--warn);text-transform:none;letter-spacing:0}
+.tln{display:flex;align-items:center;gap:8px;padding:2px 0;min-width:0}
+.tln .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--muted)}
+.tln.win .nm{color:var(--ink);font-weight:700}.tln.win .sc{color:var(--accent)}
+.tln .sc{height:28px;width:38px;font-size:17px}.tln .scs .sc{width:32px}
+.rtabs{display:flex;gap:2px;border-bottom:2px solid var(--line);margin-bottom:8px;overflow-x:auto}
+.rtabs button{border:0;background:transparent;padding:7px 12px;font-family:var(--display);font-weight:600;font-size:16px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-2px;white-space:nowrap}
+.rtabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
+.teamrow{margin-top:12px;gap:10px 18px;align-items:flex-end}.cats{display:flex;flex-wrap:wrap;gap:6px 16px;padding:6px 0}
+.cs-team b small{font-size:.5em;color:#A9C4DD;margin-right:3px;vertical-align:middle}
 .savebox{display:flex;align-items:center;gap:10px;min-height:34px}
 .sstat{font-size:12.5px;color:var(--muted);max-width:240px;line-height:1.3}
 .sstat.ok{color:var(--accent)}
@@ -571,24 +588,60 @@ const swissTotal=grp=>grp.opts.swissRounds>0?Math.min(grp.opts.swissRounds,grp.p
 function val(s,R){if(!s)return null;if(s.t==='p')return s.id;if(s.t==='bye')return'BYE';const x=R[s.m];if(!x)return null;
   if(s.t==='w')return x.done?x.w:null;if(s.t==='l')return x.done?x.l:null;
   if(s.t==='gf2'){if(!x.done)return null;if(x.w===x.a)return'BYE';return x[s.side]}return null}
-function resolve(grp){const R={};
+/* ---------- sets ----------
+   With sets on (grp.opts.sets), a match is played as a race to grp.opts.raceTo sets (race to 2 = best of 3).
+   Set scores live in m.s.sets = [[a,b], ...]. In resolve(): r.sa/r.sb = sets won, r.pA/r.pB = total points, r.set = true.
+   Without sets, r.sa/r.sb are the game score and r.pA/r.pB equal them. */
+const setsOn=grp=>!!(grp&&grp.opts&&grp.opts.sets);
+const raceTo=grp=>Math.max(2,Math.min(4,grp.opts.raceTo||2));
+const setsList=m=>(m.s&&Array.isArray(m.s.sets))?m.s.sets:[];
+const setDone=x=>Array.isArray(x)&&x[0]!=null&&x[1]!=null&&x[0]!==x[1];
+/* ---------- team matches ----------
+   With teams on (grp.opts.team), each match between two teams holds one game per category in grp.opts.cats (M men's, W women's, X mixed).
+   Scores live in m.s.cat[c] = {a,b} (or {sets:[...]} with sets on). The team that wins more categories wins the match.
+   With an even number of categories a split (e.g. 1-1) is settled by a Decider game, m.s.cat.D (always one game).
+   In resolve(): r.sa/r.sb = categories won, r.pA/r.pB = points across all categories, r.set = true (so standings count games won/lost),
+   r.sub[c] = that category's own result. */
+const CAT_NAME={M:"Men's",W:"Women's",X:'Mixed',D:'Decider'};
+const teamOn=grp=>!!(grp&&grp.opts&&grp.opts.team);
+const teamCats=grp=>{const c=(grp.opts.cats||[]).filter(x=>CAT_NAME[x]&&x!=='D');return c.length?c:['M','W']};
+const entName=grp=>teamOn(grp)?'team':'pair';
+/* One game or one set race: returns null until it is finished */
+function scoreOf(o,SET,N){if(!o)return null;
+  if(SET){let wa=0,wb=0,pA=0,pB=0;for(const x of(Array.isArray(o.sets)?o.sets:[])){if(wa>=N||wb>=N)break;if(!setDone(x))break;pA+=x[0];pB+=x[1];if(x[0]>x[1])wa++;else wb++}
+    return(wa>=N||wb>=N)?{sa:wa,sb:wb,pA,pB,set:true,aw:wa>wb}:null}
+  return(o.a!=null&&o.b!=null&&o.a!==o.b)?{sa:o.a,sb:o.b,pA:o.a,pB:o.b,set:false,aw:o.a>o.b}:null}
+function teamResult(grp,m,r){const SET=setsOn(grp),N=SET?raceTo(grp):0,cats=teamCats(grp),c=(m.s&&m.s.cat)||{};let ga=0,gb=0,pA=0,pB=0,all=true;r.sub={};
+  for(const k of cats){const x=scoreOf(c[k],SET,N);r.sub[k]=x;if(!x){all=false;continue}pA+=x.pA;pB+=x.pB;if(x.aw)ga++;else gb++}
+  r.ga=ga;r.gb=gb;r.needD=all&&ga===gb;
+  if(r.needD){const d=scoreOf(c.D,false,0);r.sub.D=d;if(d){pA+=d.pA;pB+=d.pB;if(d.aw)ga++;else gb++;r.ga=ga;r.gb=gb}else all=false}
+  if(all&&ga!==gb){r.done=true;r.set=true;r.sa=ga;r.sb=gb;r.pA=pA;r.pB=pB;r.w=ga>gb?r.a:r.b;r.l=r.w===r.a?r.b:r.a}}
+/* The results of one category only, shaped like resolve() results, for the category ranking tabs */
+function catR(grp,R,cat){const out={};for(const m of grp.matches){const r=R[m.id];const x=r.sub&&r.sub[cat];
+    out[m.id]=r.bye?r:x?{a:r.a,b:r.b,done:true,bye:false,sa:x.sa,sb:x.sb,pA:x.pA,pB:x.pB,set:x.set,w:x.aw?r.a:r.b,l:x.aw?r.b:r.a}:{a:r.a,b:r.b,done:false}}
+  return out}
+function resolve(grp){const R={},SET=setsOn(grp),N=SET?raceTo(grp):0,TEAM=teamOn(grp);
   for(const m of grp.matches){const a=val(m.srcA,R),b=val(m.srcB,R),r={a,b,w:null,l:null,bye:false,done:false};
     if(a!==null&&b!==null){
       if(a==='BYE'||b==='BYE'){r.bye=true;r.done=true;r.w=a==='BYE'?b:a;r.l='BYE'}
-      else if(m.s&&m.s.pa===a&&m.s.pb===b&&m.s.a!=null&&m.s.b!=null&&m.s.a!==m.s.b){r.done=true;r.sa=m.s.a;r.sb=m.s.b;r.w=m.s.a>m.s.b?a:b;r.l=r.w===a?b:a}}
+      else if(TEAM){if(m.s&&m.s.pa===a&&m.s.pb===b)teamResult(grp,m,r);else{r.sub={};r.ga=0;r.gb=0}}
+      else if(SET){if(m.s&&m.s.pa===a&&m.s.pb===b){let wa=0,wb=0,pA=0,pB=0;
+          for(const x of setsList(m)){if(wa>=N||wb>=N)break;if(!setDone(x))break;pA+=x[0];pB+=x[1];if(x[0]>x[1])wa++;else wb++}
+          if(wa>=N||wb>=N){r.done=true;r.set=true;r.sa=wa;r.sb=wb;r.pA=pA;r.pB=pB;r.w=wa>wb?a:b;r.l=r.w===a?b:a}}}
+      else if(m.s&&m.s.pa===a&&m.s.pb===b&&m.s.a!=null&&m.s.b!=null&&m.s.a!==m.s.b){r.done=true;r.sa=m.s.a;r.sb=m.s.b;r.pA=r.sa;r.pB=r.sb;r.w=m.s.a>m.s.b?a:b;r.l=r.w===a?b:a}}
     R[m.id]=r}
   return R}
-function standings(ids,ms,R,opt={}){const st={};ids.forEach(id=>st[id]={id,p:0,w:0,l:0,pf:0,pa:0,opp:[],kc:0,bye:0});
+function standings(ids,ms,R,opt={}){const st={};ids.forEach(id=>st[id]={id,p:0,w:0,l:0,pf:0,pa:0,sw:0,sl:0,opp:[],kc:0,bye:0});
   for(const m of ms){const r=R[m.id];if(!r.done)continue;
     if(r.bye){const x=r.w;if(opt.byeWin&&st[x]){st[x].w++;st[x].bye++}continue}
-    const A=st[r.a],B=st[r.b];if(!A||!B)continue;A.p++;B.p++;A.pf+=r.sa;A.pa+=r.sb;B.pf+=r.sb;B.pa+=r.sa;A.opp.push(r.b);B.opp.push(r.a);
+    const A=st[r.a],B=st[r.b];if(!A||!B)continue;A.p++;B.p++;A.pf+=r.pA;A.pa+=r.pB;B.pf+=r.pB;B.pa+=r.pA;if(r.set){A.sw+=r.sa;A.sl+=r.sb;B.sw+=r.sb;B.sl+=r.sa}A.opp.push(r.b);B.opp.push(r.a);
     if(r.w===r.a){A.w++;B.l++}else{B.w++;A.l++}
     if(opt.kc&&m.court===1)st[r.w].kc++}
-  const list=Object.values(st);list.forEach(s=>{s.diff=s.pf-s.pa;s.pts=s.w+(opt.kc?s.kc:0)});
+  const list=Object.values(st);list.forEach(s=>{s.diff=s.pf-s.pa;s.sd=s.sw-s.sl;s.pts=s.w+(opt.kc?s.kc:0)});
   if(opt.buch)list.forEach(s=>s.buch=s.opp.reduce((t,o)=>t+st[o].w,0));
   if(opt.tb){const out=[];[...new Set(list.map(s=>s.pts))].sort((a,b)=>b-a).forEach(pts=>{
-      const blk=list.filter(s=>s.pts===pts).sort((x,y)=>ids.indexOf(x.id)-ids.indexOf(y.id));out.push(...tbResolve(blk,ms,R,ids))});return out}
-  list.sort((x,y)=>(y.pts-x.pts)||(opt.buch?y.buch-x.buch:0)||(y.diff-x.diff)||(y.pf-x.pf)||ids.indexOf(x.id)-ids.indexOf(y.id));
+      const blk=list.filter(s=>s.pts===pts).sort((x,y)=>ids.indexOf(x.id)-ids.indexOf(y.id));out.push(...tbResolve(blk,ms,R,ids,!!opt.sets))});return out}
+  list.sort((x,y)=>(y.pts-x.pts)||(opt.buch?y.buch-x.buch:0)||(y.sd-x.sd)||(y.diff-x.diff)||(y.pf-x.pf)||ids.indexOf(x.id)-ids.indexOf(y.id));
   return list}
 /* ---------- tiebreakers ----------
    Teams level on wins are separated in this order:
@@ -596,33 +649,35 @@ function standings(ids,ms,R,opt={}){const st={};ids.forEach(id=>st[id]={id,p:0,w
    2. overall +/- (point difference)   3. fewest points allowed
    When a step splits a tie but leaves 2+ teams still level, those teams start again from step 1.
    Anything still level after step 3 is an open tie (s.tieOpen): the desk settles it with Edit order. */
-const TB_ORDER=['h2h','diff','pa'],TB_LABEL={h2h:'H2H',diff:'+/−',pa:'PA'},TB_TITLE={h2h:'Tie broken by head-to-head',diff:'Tie broken by point difference (+/−)',pa:'Tie broken by fewest points allowed'};
-function tbResolve(blk,ms,R,ids){if(blk.length<2)return blk;
-  for(const c of TB_ORDER){let key;
-    if(c==='h2h'){const set=new Set(blk.map(s=>s.id)),mw={},md={};blk.forEach(s=>{mw[s.id]=0;md[s.id]=0});
-      for(const m of ms){const r=R[m.id];if(!r.done||r.bye||!set.has(r.a)||!set.has(r.b))continue;mw[r.w]++;md[r.a]+=r.sa-r.sb;md[r.b]+=r.sb-r.sa}
-      key=s=>[mw[s.id],md[s.id]]}
-    else if(c==='diff')key=s=>[s.diff];else key=s=>[-s.pa];
+const TB_ORDER=['h2h','diff','pa'],TB_ORDER_SETS=['h2h','sd','diff','pa'],TB_LABEL={h2h:'H2H',sd:'Sets',diff:'+/−',pa:'PA'},TB_TITLE={h2h:'Tie broken by head-to-head',sd:'Tie broken by set difference (sets won minus sets lost)',diff:'Tie broken by point difference (+/−)',pa:'Tie broken by fewest points allowed'};
+function tbResolve(blk,ms,R,ids,sets){if(blk.length<2)return blk;
+  for(const c of (sets?TB_ORDER_SETS:TB_ORDER)){let key;
+    if(c==='h2h'){const set=new Set(blk.map(s=>s.id)),mw={},ms2={},md={};blk.forEach(s=>{mw[s.id]=0;ms2[s.id]=0;md[s.id]=0});
+      for(const m of ms){const r=R[m.id];if(!r.done||r.bye||!set.has(r.a)||!set.has(r.b))continue;mw[r.w]++;
+        if(r.set){ms2[r.a]+=r.sa-r.sb;ms2[r.b]+=r.sb-r.sa}md[r.a]+=r.pA-r.pB;md[r.b]+=r.pB-r.pA}
+      key=s=>sets?[mw[s.id],ms2[s.id],md[s.id]]:[mw[s.id],md[s.id]]}
+    else if(c==='sd')key=s=>[s.sd];else if(c==='diff')key=s=>[s.diff];else key=s=>[-s.pa];
     const cmp=(x,y)=>{const a=key(x),b=key(y);for(let i=0;i<a.length;i++)if(a[i]!==b[i])return b[i]-a[i];return 0};
     const sorted=blk.slice().sort((x,y)=>cmp(x,y)||ids.indexOf(x.id)-ids.indexOf(y.id)),subs=[];
     sorted.forEach(s=>{const last=subs[subs.length-1];if(last&&cmp(last[0],s)===0)last.push(s);else subs.push([s])});
     if(subs.length===1)continue;
-    const out=[];subs.forEach(sb=>{if(sb.length===1){if(!sb[0].tb)sb[0].tb=c;out.push(sb[0])}else out.push(...tbResolve(sb,ms,R,ids))});return out}
+    const out=[];subs.forEach(sb=>{if(sb.length===1){if(!sb[0].tb)sb[0].tb=c;out.push(sb[0])}else out.push(...tbResolve(sb,ms,R,ids,sets))});return out}
   blk.forEach(s=>{s.tieOpen=true;s.tieWith=blk.map(x=>x.id)});return blk}
 /* Ranked table for one standings table of a group, with the desk's manual order applied when there is one.
    key: 'all' (the whole group), 'b0','b1'... (bracket or pool A, B...), 'po' (round-robin play-off). Manual orders: grp.data.rankOv[key]. */
-function ranked(grp,key,ids,ms,R,opt={}){const list=standings(ids,ms,R,Object.assign({tb:!opt.buch&&!opt.kc},opt));
+function ranked(grp,key,ids,ms,R,opt={}){const list=standings(ids,ms,R,Object.assign({tb:!opt.buch&&!opt.kc,sets:setsOn(grp)||teamOn(grp)},opt));
   const ov=grp.data&&grp.data.rankOv&&grp.data.rankOv[key];
   if(Array.isArray(ov)&&ov.length===list.length&&list.every(s=>ov.includes(s.id))){list.sort((a,b)=>ov.indexOf(a.id)-ov.indexOf(b.id));list.forEach(s=>{s.tieOpen=false;s.tb=null});list.ov=true}
   return list}
 /* The ranked list behind a table key, for the order editor */
-function tableFor(grp,key,R){const ids=grp.pairs.map(p=>p.id);
-  if(key==='po')return ranked(grp,'po',Object.keys(grp.data.poTags||{}),grp.matches.filter(m=>m.po),R);
-  if(key[0]==='b'){const i=+key.slice(1);return ranked(grp,key,grp.data.pools[i],poolMs(grp,i),R)}
-  return ranked(grp,'all',ids,grp.matches,R,grp.format==='swiss'?{byeWin:true,buch:true}:grp.format==='kotc'?{kc:true}:{})}
+/* cat: a team category ('M','W','X') ranks the teams on that category's games only (shown in its own tab) */
+function tableFor(grp,key,R,cat){const ids=grp.pairs.map(p=>p.id),RR=cat?catR(grp,R,cat):R,k2=cat?key+':'+cat:key,xo=cat?{sets:setsOn(grp)}:{};
+  if(key==='po')return ranked(grp,k2,Object.keys(grp.data.poTags||{}),grp.matches.filter(m=>m.po),RR,xo);
+  if(key[0]==='b'){const i=+key.slice(1);return ranked(grp,k2,grp.data.pools[i],poolMs(grp,i),RR,xo)}
+  return ranked(grp,k2,ids,grp.matches,RR,Object.assign(grp.format==='swiss'?{byeWin:true,buch:true}:grp.format==='kotc'&&!cat?{kc:true}:{},xo))}
 /* Cross-bracket comparison (brackets can differ in size): win %, then +/- per game, then fewest points allowed per game */
 const perGame=(s,k)=>s.p?s[k]/s.p:0;
-const crossCmp=(a,b)=>(perGame(b,'w')-perGame(a,'w'))||(perGame(b,'diff')-perGame(a,'diff'))||(perGame(a,'pa')-perGame(b,'pa'));
+const crossCmp=(a,b)=>(perGame(b,'w')-perGame(a,'w'))||(perGame(b,'sd')-perGame(a,'sd'))||(perGame(b,'diff')-perGame(a,'diff'))||(perGame(a,'pa')-perGame(b,'pa'));
 /* An open tie that decides who goes through (or their play-off seeding) holds the play-off until the desk settles it */
 function tieProblem(grp,R){if(!grp.data.pools||!hasPlayoff(grp))return'';const word=grp.format==='pool'?'Pool':'Bracket',bad=[];
   const cut=isBQ(grp)?(qfInBracket(grp)&&!qfManual(grp)?4:Infinity):grp.opts.advance;
@@ -724,8 +779,8 @@ function startBQ(grp,R){const word=grp.format==='pool'?'Pool':'Bracket',manual=q
 /* Quarterfinal winners, with their bracket-stage line (gs) and their line including the quarterfinal (all) */
 function semiField(grp,R){const bq=grp.matches.filter(m=>m.bq);if(!bq.length||!bq.every(m=>R[m.id].done))return null;
   return bq.map(m=>{const r=R[m.id],id=r.w,g=bracketOf(grp,id),tag=grp.data.poTags[id]||'?',gs=standings(grp.data.pools[g],poolMs(grp,g),R).find(s=>s.id===id);
-    const f=r.a===id?r.sa:r.sb,a=r.a===id?r.sb:r.sa;
-    return{id,g,tag,rank:+tag.slice(1)||99,gs,all:Object.assign({},gs,{w:gs.w+1,pf:gs.pf+f,pa:gs.pa+a,diff:gs.diff+f-a})}})}
+    const f=r.a===id?r.pA:r.pB,a=r.a===id?r.pB:r.pA,sw=r.set?(r.a===id?r.sa:r.sb):0,sl=r.set?(r.a===id?r.sb:r.sa):0;
+    return{id,g,tag,rank:+tag.slice(1)||99,gs,all:Object.assign({},gs,{w:gs.w+1,p:gs.p+1,pf:gs.pf+f,pa:gs.pa+a,diff:gs.diff+f-a,sw:gs.sw+sw,sl:gs.sl+sl,sd:gs.sd+sw-sl})}})}
 function seededPairs(L){const N=pow2(L.length),o=seedOrder(N),pr=[];for(let i=0;i<N/2;i++)pr.push([L[o[2*i]-1]||null,L[o[2*i+1]-1]||null]);return pr}
 function repairPairs(pr){for(let i=0;i<pr.length;i++){const[a,b]=pr[i];if(!a||!b||a.g!==b.g)continue;
     for(let j=0;j<pr.length;j++){if(j===i)continue;const[c,d]=pr[j];if(!c||!d)continue;if(a.g!==d.g&&c.g!==b.g){pr[i][1]=d;pr[j][1]=b;break}}}return pr}
@@ -788,22 +843,56 @@ let NM={},SEED={},CODE={};
 function prep(grp){NM={};SEED={};CODE={};grp.pairs.forEach((p,i)=>{NM[p.id]=p.name||`Pair ${i+1}`;SEED[p.id]=i+1});grp.matches.forEach(m=>CODE[m.id]=m.label)}
 const nm=id=>id==='BYE'?'Bye':(NM[id]??'—');
 function ph(src){if(!src)return'TBD';if(src.t==='w')return`Winner of ${CODE[src.m]}`;if(src.t==='l')return`Loser of ${CODE[src.m]}`;if(src.t==='gf2')return'Only if needed';return'TBD'}
+function setsWarn(grp,m){const N=raceTo(grp);let wa=0,wb=0,i=0;
+  for(const x of setsList(m)){i++;if(wa>=N||wb>=N)break;if(!setDone(x))break;const w=scoreWarn(grp,x[0],x[1]);if(w)return`Set ${i}: ${w.charAt(0).toLowerCase()+w.slice(1)}`;if(x[0]>x[1])wa++;else wb++}return''}
 function scoreWarn(grp,a,b){const hi=Math.max(a,b),lo=Math.min(a,b);
   if(hi<grp.gameTo)return`Winner did not reach ${grp.gameTo}`;
   if(grp.winBy&&hi-lo<2)return'Game must be won by 2';
   if(grp.winBy&&hi>grp.gameTo&&hi-lo!==2)return`Past ${grp.gameTo}, the game ends at a 2-point lead`;
   return''}
-function matchCard(grp,m,R){const r=R[m.id];const ready=r.a&&r.b&&r.a!=='BYE'&&r.b!=='BYE';
+function teamCard(grp,m,R){const r=R[m.id];const ready=r.a&&r.b&&r.a!=='BYE'&&r.b!=='BYE';
+  const sv=(m.s&&m.s.pa===r.a&&m.s.pb===r.b)?m.s:{},cs=sv.cat||{},SET=setsOn(grp),N=SET?raceTo(grp):0;
+  const cats=teamCats(grp).slice();if(r.needD||r.sub&&r.sub.D)cats.push('D');
+  const nm2=side=>{const id=r[side];return id?nm(id):ph(side==='a'?m.srcA:m.srcB)};
+  const head=side=>{const id=r[side];const tag=(m.po||m.bq)&&grp.data.poTags&&grp.data.poTags[id];
+    const cls=[id?'':'tbd',r.done&&!r.bye&&r.w===id?'win':'',r.done&&!r.bye&&r.l===id?'lose':''].join(' ');
+    return`<div class="slot ${cls}"><span class="sd ${tag?'tag':''}">${id&&id!=='BYE'?(tag||SEED[id]):''}</span><span class="nm" title="${esc(nm2(side))}">${esc(nm2(side))}</span>${ready&&!r.bye?`<span class="swon" data-tip="Categories won">${side==='a'?(r.ga||0):(r.gb||0)}</span>`:''}</div>`};
+  const block=c=>{const o=cs[c]||{},isD=c==='D',CS=SET&&!isD,res=r.sub&&r.sub[c];
+    const sl=CS&&Array.isArray(o.sets)?o.sets:[];let n=1;
+    if(CS){let wa=0,wb=0,k=0;for(;k<sl.length&&wa<N&&wb<N;k++){if(!setDone(sl[k]))break;if(sl[k][0]>sl[k][1])wa++;else wb++}
+      n=(wa>=N||wb>=N)?k:Math.min(2*N-1,k+1);n=Math.max(1,Math.min(2*N-1,Math.max(n,sl.filter(x=>x&&(x[0]!=null||x[1]!=null)).length)))}
+    const box=(side,k,v,lab)=>`<input class="sc" id="sc_${m.id}_${side}_${c}${k==null?'':'_'+k}" data-act="score" data-m="${m.id}" data-side="${side}" data-cat="${c}"${k==null?'':` data-k="${k}"`} inputmode="numeric" maxlength="2" autocomplete="off" value="${v??''}" ${ready?'':'disabled'} aria-label="${CAT_NAME[c]} ${lab}, ${esc(nm2(side))}">`;
+    const line=side=>{const i=side==='a'?0:1,won=res&&(side==='a'?res.aw:!res.aw);
+      const ins=CS?`<span class="scs">${Array.from({length:n},(_,k)=>box(side,k,(sl[k]||[])[i],`set ${k+1}`)).join('')}</span>`:box(side,null,o[side],'score');
+      return`<div class="tln ${res?(won?'win':'lose'):''}"><span class="nm">${esc(nm2(side))}</span>${ins}</div>`};
+    const w=res?(CS?setsWarn(grp,{s:o}):scoreWarn(grp,res.sa,res.sb)):'';
+    return`<div class="tcat ${isD?'dec':''}"><div class="tch"><b>${CAT_NAME[c]}</b>${isD?'<span class="note">Categories split, so one game decides it</span>':''}${w?`<span class="warn">${esc(w)}</span>`:''}</div>${line('a')}${line('b')}</div>`};
+  const onCt=m.courtId&&CU[m.courtId]&&CU[m.courtId].m===m;
+  return`<div class="match team ${r.done?'done':''} ${ready&&!r.done?'live':''} ${onCt?'oncourt':''}"><div class="mh"><span>${esc(m.label)}</span>${courtCtl(grp,m,r)}</div>${head('a')}${head('b')}${ready?cats.map(block).join(''):''}</div>`}
+function matchCard(grp,m,R){if(teamOn(grp))return teamCard(grp,m,R);const r=R[m.id];const ready=r.a&&r.b&&r.a!=='BYE'&&r.b!=='BYE';
   const sv=(m.s&&m.s.pa===r.a&&m.s.pb===r.b)?m.s:{};
+  /* sets: show the sets played so far plus the next one, up to the most a match can need */
+  const SETM=setsOn(grp),N=SETM?raceTo(grp):0,sl=SETM&&sv.sets?sv.sets:[];
+  let nSets=1;if(SETM){let wa=0,wb=0,k=0;for(;k<sl.length&&wa<N&&wb<N;k++){if(!setDone(sl[k]))break;if(sl[k][0]>sl[k][1])wa++;else wb++}
+    nSets=(wa>=N||wb>=N)?k:Math.min(2*N-1,k+1);nSets=Math.max(1,Math.min(2*N-1,Math.max(nSets,sl.filter(x=>x&&(x[0]!=null||x[1]!=null)).length)))}
   const row=side=>{const id=r[side],src=side==='a'?m.srcA:m.srcB,label=id?nm(id):ph(src);
     const cls=[id?'':'tbd',r.done&&!r.bye&&r.w===id?'win':'',r.done&&!r.bye&&r.l===id?'lose':''].join(' ');
     const tag=(m.po||m.bq)&&grp.data.poTags&&grp.data.poTags[id];
-    return`<div class="slot ${cls}"><span class="sd ${tag?'tag':''}">${id&&id!=='BYE'?(tag||SEED[id]):''}</span><span class="nm" title="${esc(label)}">${esc(label)}</span><input class="sc" id="sc_${m.id}_${side}" data-act="score" data-m="${m.id}" data-side="${side}" inputmode="numeric" maxlength="2" autocomplete="off" value="${sv[side]??''}" ${ready?'':'disabled'} aria-label="Score, ${esc(label)}"></div>`};
-  const w=r.done&&!r.bye?scoreWarn(grp,r.sa,r.sb):'';
+    const box=(k,v,lab)=>`<input class="sc" id="sc_${m.id}_${side}${k==null?'':'_'+k}" data-act="score" data-m="${m.id}" data-side="${side}"${k==null?'':` data-k="${k}"`} inputmode="numeric" maxlength="2" autocomplete="off" value="${v??''}" ${ready?'':'disabled'} aria-label="${lab}, ${esc(label)}">`;
+    const inputs=SETM?`<span class="scs">${Array.from({length:nSets},(_,k)=>box(k,(sl[k]||[])[side==='a'?0:1],`Set ${k+1} score`)).join('')}</span>${r.done&&!r.bye?`<span class="swon">${side==='a'?r.sa:r.sb}</span>`:''}`:box(null,sv[side],'Score');
+    return`<div class="slot ${cls}"><span class="sd ${tag?'tag':''}">${id&&id!=='BYE'?(tag||SEED[id]):''}</span><span class="nm" title="${esc(label)}">${esc(label)}</span>${inputs}</div>`};
+  const w=r.done&&!r.bye?(SETM?setsWarn(grp,m):scoreWarn(grp,r.sa,r.sb)):'';
   const onCt=m.courtId&&CU[m.courtId]&&CU[m.courtId].m===m;
   return`<div class="match ${r.done?'done':''} ${ready&&!r.done?'live':''} ${onCt?'oncourt':''}"><div class="mh"><span>${esc(m.label)}</span>${w?`<span class="warn">${esc(w)}</span>`:courtCtl(grp,m,r)}</div>${row('a')}${row('b')}</div>`}
 /* A standings table with its tie notices and the desk's Edit order control */
-function rankTable(grp,key,list,opt={}){const ek=grp.id+':'+key;
+function rankTable(grp,key,list,opt={}){
+  if(teamOn(grp)){const ek0=grp.id+':'+key,tabs=['team',...teamCats(grp)];let tab=(ui.rtab||{})[ek0];if(!tabs.includes(tab))tab='team';
+    const bar=`<div class="rtabs" role="tablist">${tabs.map(t=>`<button role="tab" aria-selected="${t===tab}" class="${t===tab?'on':''}" data-act="rtab" data-k="${ek0}" data-v="${t}">${t==='team'?'Team':CAT_NAME[t]}</button>`).join('')}</div>`;
+    if(tab!=='team'){const L=tableFor(grp,key,resolve(grp),tab);
+      return bar+table(L,Object.assign({},opt,{sets:setsOn(grp),units:'sets',adv:0,complete:false,ent:'Team',catLabel:CAT_NAME[tab]}))+`<div class="rkbar"><span class="note">Teams ranked on their ${CAT_NAME[tab]} games only: wins, then head-to-head, ${setsOn(grp)?'set difference, ':''}+/−, fewest points allowed. Who goes through follows the Team tab.</span></div>`}
+    return bar+rankTable0(grp,key,list,Object.assign({units:'games',ent:'Team'},opt))}
+  return rankTable0(grp,key,list,opt)}
+function rankTable0(grp,key,list,opt={}){opt=Object.assign({sets:setsOn(grp)||teamOn(grp)},opt);const ek=grp.id+':'+key;
   if(ui.rkEdit===ek)return rankEditor(grp,key);
   const groups=[];if(opt.complete)list.forEach((s,i)=>{if(s.tieOpen&&!groups.some(g=>g.ids.includes(s.id)))groups.push({at:i,ids:s.tieWith})});
   const notes=groups.map(g=>`<div class="rktie" role="status"><b>Tie for ${ordinal(g.at+1)}</b> after all tiebreakers: ${g.ids.map(id=>esc(nm(id))).join(', ')}. Settle it with Edit order, for example after a coin toss or a playoff point.</div>`).join('');
@@ -817,8 +906,8 @@ function table(list,opt={}){const adv=opt.adv||0;
   const gp=s=>opt.of?`${s.p}/${typeof opt.of==='function'?opt.of(s):opt.of}`:s.p;
   /* Column headers with a definition on hover (and on keyboard focus) */
   const th=(lab,def)=>`<th><abbr class="hd" data-tip="${esc(def)}" aria-label="${lab}: ${esc(def)}" tabindex="0">${lab}</abbr></th>`;
-  const h=`<tr>${th('#',list.ov?'Rank in this table, as set by the desk.':'Rank in this table: wins first, then the tiebreakers (head-to-head, +/−, fewest points allowed).')}${th('Pair','The team of two players.')}${th('GP',opt.of?'Games played, out of the games each pair is scheduled to play.':'Games played so far.')}${th('W','Wins.')}${th('L','Losses.')}${opt.kc?th('Top ct','Wins on the top court. Each one is worth a bonus point.')+th('Pts','Standings points: 1 per win, plus 1 more for each win on the top court.'):''}${th('PF','Points for: total points this pair has scored.')}${th('PA','Points against: total points scored against this pair. Fewer is better; it is the 3rd tiebreaker.')}${th('+/−','Point difference: points for minus points against. It is the 2nd tiebreaker, after head-to-head.')}${opt.buch?th('Buch','Buchholz: total wins of the opponents this pair has played. Higher means a tougher schedule; it breaks ties in Swiss.'):''}</tr>`;
-  const rows=list.map((s,i)=>`<tr class="${i<adv?'adv':''}"><td class="rk">${i+1}</td><td>${esc(nm(s.id))}${s.tb?`<span class="tbb" data-tip="${TB_TITLE[s.tb]}" tabindex="0">${TB_LABEL[s.tb]}</span>`:''}${s.tieOpen&&opt.complete?'<span class="tbb open" data-tip="Still tied after all tiebreakers. Settle it with Edit order." tabindex="0">Tied</span>':''}</td><td class="gp">${gp(s)}</td><td>${s.w}</td><td>${s.l}</td>${opt.kc?`<td>${s.kc}</td><td><b>${s.pts}</b></td>`:''}<td>${s.pf}</td><td>${s.pa}</td><td class="${s.diff>0?'pos':s.diff<0?'neg':''}">${s.diff>0?'+':''}${s.diff}</td>${opt.buch?`<td>${s.buch}</td>`:''}</tr>`).join('');
+  const h=`<tr>${th('#',list.ov?'Rank in this table, as set by the desk.':opt.sets?`Rank in this table: wins first, then the tiebreakers (head-to-head, ${opt.units==='games'?'game':'set'} difference, +/−, fewest points allowed).`:'Rank in this table: wins first, then the tiebreakers (head-to-head, +/−, fewest points allowed).')}${th(opt.ent||'Pair',opt.ent==='Team'?'The team.':'The team of two players.')}${th('GP',opt.of?'Games played, out of the games each pair is scheduled to play.':'Games played so far.')}${th('W',opt.units==='games'?'Wins: team matches won.':opt.catLabel?`Wins: ${opt.catLabel} games won.`:'Wins: matches won.')}${th('L',opt.units==='games'?'Losses: team matches lost.':opt.catLabel?`Losses: ${opt.catLabel} games lost.`:'Losses: matches lost.')}${opt.sets?(opt.units==='games'?th('Games','Category games won – lost, across all team matches (a Decider counts too).')+th('G+/−','Game difference: category games won minus lost. It is the 2nd tiebreaker, after head-to-head.'):th('Sets','Sets won – sets lost, across all matches.')+th('S+/−','Set difference: sets won minus sets lost. It is the 2nd tiebreaker, after head-to-head.')):''}${opt.kc?th('Top ct','Wins on the top court. Each one is worth a bonus point.')+th('Pts','Standings points: 1 per win, plus 1 more for each win on the top court.'):''}${th('PF','Points for: total points this pair has scored.')}${th('PA',opt.sets?'Points against: total points scored against this pair, across all sets. Fewer is better; it is the last tiebreaker.':'Points against: total points scored against this pair. Fewer is better; it is the 3rd tiebreaker.')}${th('+/−',opt.sets?'Point difference: points for minus points against, across all sets. It is the 3rd tiebreaker, after set difference.':'Point difference: points for minus points against. It is the 2nd tiebreaker, after head-to-head.')}${opt.buch?th('Buch','Buchholz: total wins of the opponents this pair has played. Higher means a tougher schedule; it breaks ties in Swiss.'):''}</tr>`;
+  const rows=list.map((s,i)=>`<tr class="${i<adv?'adv':''}"><td class="rk">${i+1}</td><td>${esc(nm(s.id))}${s.tb?`<span class="tbb" data-tip="${TB_TITLE[s.tb]}" tabindex="0">${TB_LABEL[s.tb]}</span>`:''}${s.tieOpen&&opt.complete?'<span class="tbb open" data-tip="Still tied after all tiebreakers. Settle it with Edit order." tabindex="0">Tied</span>':''}</td><td class="gp">${gp(s)}</td><td>${s.w}</td><td>${s.l}</td>${opt.sets?`<td>${s.sw}–${s.sl}</td><td class="${s.sd>0?'pos':s.sd<0?'neg':''}">${s.sd>0?'+':''}${s.sd}</td>`:''}${opt.kc?`<td>${s.kc}</td><td><b>${s.pts}</b></td>`:''}<td>${s.pf}</td><td>${s.pa}</td><td class="${s.diff>0?'pos':s.diff<0?'neg':''}">${s.diff>0?'+':''}${s.diff}</td>${opt.buch?`<td>${s.buch}</td>`:''}</tr>`).join('');
   return`<div class="tw"><table>${h}${rows}</table></div>`}
 function rounds(grp,ms,R,sits){const by={};ms.forEach(m=>(by[m.round]=by[m.round]||[]).push(m));
   return Object.keys(by).map(Number).sort((a,b)=>a-b).map(r=>{const list=by[r],done=list.every(m=>R[m.id].done);const sit=sits&&sits[r-1];
@@ -841,7 +930,7 @@ function vTop(){const n=S.groups.length;
   ${ui.pending==='rmlast'?`<div class="banner" style="background:var(--warn-soft);border-color:var(--warn)"><span>“${esc(S.groups[n-1].name)}” already has matches. Remove it and its results?</span><span class="row" style="gap:8px"><button class="btn armed" data-act="rmlastyes">Remove group</button><button class="btn" data-act="cancel">Keep it</button></span></div>`:''}
   ${S.sample?`<div class="banner"><span><b>Sample tournament.</b> The pairs and scores below are made-up examples so you can see each format working.</span>${cbtn('fresh','Start a new tournament','primary')}</div>`:''}`}
 function vRail(){return`<nav class="rail" aria-label="Groups">${S.groups.map(b=>{const R=resolve(b),p=progress(b,R),ch=champion(b,R);
-  return`<button class="div ${b.id===S.active?'on':''}" data-act="pick" data-id="${b.id}"><span class="t">${esc(b.name)}</span><span class="m">${FORMATS[b.format].name} · ${b.pairs.length} pairs</span><span class="m">${b.status==='setup'?'Setting up':ch?'Complete':`${p.d} of ${p.t} matches`}</span>${b.status==='live'?`<span class="bar"><i style="width:${p.t?Math.round(p.d/p.t*100):0}%"></i></span>`:''}</button>`}).join('')}
+  return`<button class="div ${b.id===S.active?'on':''}" data-act="pick" data-id="${b.id}"><span class="t">${esc(b.name)}</span><span class="m">${FORMATS[b.format].name} · ${b.pairs.length} ${entName(b)}s</span><span class="m">${b.status==='setup'?'Setting up':ch?'Complete':`${p.d} of ${p.t} matches`}</span>${b.status==='live'?`<span class="bar"><i style="width:${p.t?Math.round(p.d/p.t*100):0}%"></i></span>`:''}</button>`}).join('')}
   <button class="addbtn" data-act="grpplus">+ Add group</button></nav>`}
 
 function vSetup(grp){const f=grp.format,o=grp.opts,n=grp.pairs.length,min=FORMATS[f].min;
@@ -854,16 +943,22 @@ function vSetup(grp){const f=grp.format,o=grp.opts,n=grp.pairs.length,min=FORMAT
   if(f==='se')opts=`<p class="note" style="margin:0">${pow2(n)}-slot bracket${pow2(n)>n?`, ${pow2(n)-n} top seeds get a first-round bye`:''}. Seed 1 is listed first below.</p>`;
   const pasteOpen=ui.paste[grp.id],bracketed=hasBrackets(grp),GC=bracketCount(grp),manualDraw=bracketed&&GC>1&&o.drawMode==='manual',prob=drawProblem(grp);
   return`<section class="sec"><h3>Group</h3><div class="row"><div class="field" style="flex:1 1 240px"><label for="grp_name">Group name</label><input type="text" id="grp_name" data-act="grpname" value="${esc(grp.name)}"></div>
-    <div class="field"><span class="lbl">Number of pairs</span>${stepper('pairs',n,2,64)}</div>
+    <div class="field"><span class="lbl">Number of ${teamOn(grp)?'teams':'pairs'}</span>${stepper('pairs',n,2,64)}</div>
     ${f==='rr'||f==='pool'?bracketField(grp):''}
     <div class="field"><span class="lbl">Games to</span><div class="seg">${[11,15,21].map(g=>`<button data-act="gameto" data-v="${g}" class="${grp.gameTo===g?'on':''}">${g}</button>`).join('')}</div></div>
-    <label class="toggle" style="padding-bottom:8px"><input type="checkbox" id="grp_winby" data-act="winby" ${grp.winBy?'checked':''}> Win by 2</label></div></section>
+    <label class="toggle" style="padding-bottom:8px"><input type="checkbox" id="grp_winby" data-act="winby" ${grp.winBy?'checked':''}> Win by 2</label>
+    <label class="toggle" style="padding-bottom:8px"><input type="checkbox" id="grp_sets" data-act="setsopt" ${setsOn(grp)?'checked':''}> Enable sets</label>
+    ${setsOn(grp)?`<div class="field"><span class="lbl">Race to</span>${stepper('raceTo',raceTo(grp),2,4)}<span class="note" style="font-size:11.5px">First to ${raceTo(grp)} sets · best of ${2*raceTo(grp)-1}</span></div>`:''}</div>
+    <div class="row teamrow"><label class="toggle"><input type="checkbox" id="grp_team" data-act="teamopt" ${teamOn(grp)?'checked':''}> Enable team</label>
+    ${teamOn(grp)?`<div class="field"><span class="lbl">Categories in each team match</span><div class="cats">${['M','W','X'].map(c=>`<label class="toggle catchk"><input type="checkbox" id="cat_${c}" data-act="catopt" data-v="${c}" ${teamCats(grp).includes(c)?'checked':''}> ${CAT_NAME[c]}</label>`).join('')}</div></div>`:''}</div>
+    ${teamOn(grp)?`<p class="note" style="margin:8px 0 0">Each team match has ${teamCats(grp).length===1?'one game':`${teamCats(grp).length} games`}: ${teamCats(grp).map(c=>CAT_NAME[c]).join(', ')}. The team that wins more of them wins the match.${teamCats(grp).length%2===0?' If they split, one Decider game settles it.':''} Standings have a Team tab (team wins) and a tab for each category.</p>`:''}
+    ${setsOn(grp)?`<p class="note" style="margin:8px 0 0">Each set is played to ${grp.gameTo}${grp.winBy?', win by 2':''}. A match counts as one win in the standings. Ties are broken by head-to-head, then set difference, then point difference, then fewest points allowed.</p>`:''}</section>
   <section class="sec"><h3>Mode of play</h3><div class="fmts">${Object.entries(FORMATS).map(([k,v])=>`<button class="fmt ${f===k?'on':''}" data-act="format" data-v="${k}" aria-pressed="${f===k}"><b>${v.name}</b><span>${v.blurb}</span></button>`).join('')}</div>
     <div class="row" style="margin-top:14px">${opts}</div></section>
-  <section class="sec"><h3>Pairs <span class="note">Order sets the seeding</span></h3>
+  <section class="sec"><h3>${teamOn(grp)?'Teams':'Pairs'} <span class="note">Order sets the seeding</span></h3>
     <div class="row" style="margin-bottom:12px"><button class="btn sm" data-act="shuffle">Shuffle seeds</button><button class="btn sm" data-act="pastetoggle">${pasteOpen?'Close list':'Paste a list'}</button></div>
     ${pasteOpen?`<div style="margin-bottom:12px"><textarea id="paste_${grp.id}" placeholder="One pair per line, e.g.&#10;Reyes / Santos&#10;Cruz / Bautista"></textarea><div class="row" style="margin-top:8px"><button class="btn sm primary" data-act="pasteapply">Replace pairs with this list</button></div></div>`:''}
-    <div class="pairs">${grp.pairs.map((p,i)=>`<div class="pairin"><span class="sd">${i+1}</span><input type="text" id="pn_${p.id}" data-act="pname" data-id="${p.id}" value="${esc(p.name)}" aria-label="Pair ${i+1} name">${manualDraw?bracketSelect(p,GC,'pb_',pairBracket(grp,p,i,GC)):''}</div>`).join('')}</div></section>
+    <div class="pairs">${grp.pairs.map((p,i)=>`<div class="pairin"><span class="sd">${i+1}</span><input type="text" id="pn_${p.id}" data-act="pname" data-id="${p.id}" value="${esc(p.name)}" aria-label="${teamOn(grp)?'Team':'Pair'} ${i+1} name">${manualDraw?bracketSelect(p,GC,'pb_',pairBracket(grp,p,i,GC)):''}</div>`).join('')}</div></section>
   <div class="row"><button class="btn primary" data-act="start" ${n<min||prob?'disabled':''}>Generate matches</button>${n<min?`<span class="note">${FORMATS[f].name} needs at least ${min} pairs.</span>`:prob?`<span class="err">${esc(prob)}</span>`:''}</div>`}
 function bracketOpts(grp){const o=grp.opts,n=grp.pairs.length,isPool=grp.format==='pool',splitKey=isPool?'pools':'brackets',word=isPool?'Pools':'Brackets',one=isPool?'pool':'bracket';
   const G=bracketCount(grp),po=isPool||o.rrPlayoff,assign=bracketAssign(grp,G),sizes=assign.map(g=>g.length),minSize=Math.max(1,Math.min(...sizes)),adv=Math.max(1,Math.min(o.advance,minSize)),fmt=o.poFormat||'se',manual=o.drawMode==='manual';
@@ -883,7 +978,7 @@ function bracketOpts(grp){const o=grp.opts,n=grp.pairs.length,isPool=grp.format=
     ${fmt==='de'?`<label class="toggle" style="padding-bottom:8px"><input type="checkbox" id="opt_gf" data-act="gfreset" ${o.gfReset?'checked':''}> Grand-final reset game</label>`:''}
     <p class="preview"><b>Play-off</b>${esc(playoffPreview(G,adv,fmt==='de'&&G*adv<3?'se':fmt,o.poSeed||'cross',o.bronze))}</p>`}
   const games=sizes.reduce((t,s)=>t+s*(s-1)/2,0),lo=Math.min(...sizes),hi=Math.max(...sizes);
-  h+=`<p class="note" style="flex-basis:100%;margin:0">${G>1?`${G} ${one}s of ${lo===hi?lo:`${lo}–${hi}`} pairs. `:''}${games} round-robin matches. Ranked by wins, then head-to-head, +/−, and fewest points allowed. You can set the order by hand at any time.${!po&&G>1?` Each ${one} finishes with its own winner. Turn on the play-off to crown one champion.`:''}</p>`;
+  h+=`<p class="note" style="flex-basis:100%;margin:0">${G>1?`${G} ${one}s of ${lo===hi?lo:`${lo}–${hi}`} pairs. `:''}${games} round-robin matches. Ranked by wins, then head-to-head, ${setsOn(grp)?'set difference, ':''}+/−, and fewest points allowed. You can set the order by hand at any time.${!po&&G>1?` Each ${one} finishes with its own winner. Turn on the play-off to crown one champion.`:''}</p>`;
   if(G>1){const seed={};grp.pairs.forEach((p,i)=>seed[p.id]=i+1);const Lw=isPool?'Pool':'Bracket';
     h+=`<div style="flex-basis:100%"><div class="row" style="justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px"><span class="lbl">${Lw} draw</span>
       <div class="row" style="gap:8px;align-items:center">${manual?'<button class="btn sm ghost" data-act="drawsnake">Reset to snake draw</button>':''}<div class="seg">${[['auto','Snake seeding'],['manual','Assign manually']].map(([k,v])=>`<button data-act="drawmode" data-v="${k}" class="${(manual?'manual':'auto')===k?'on':''}">${v}</button>`).join('')}</div></div></div>
@@ -896,14 +991,14 @@ function drawProblem(grp){if(!hasBrackets(grp))return'';const G=bracketCount(grp
   if(bad.length&&need===4)return`${one[0].toUpperCase()+one.slice(1)} ${bad.join(', ')} need${bad.length>1?'':'s'} 4 pairs for 1 vs 4 and 2 vs 3. Change the number of quarterfinal matches, or use fewer ${one}s.`;
   return bad.length?`${one[0].toUpperCase()+one.slice(1)} ${bad.join(', ')} need${bad.length>1?'':'s'} at least ${need} pairs${need===4?` for quarterfinals inside each ${one}`:''}.`:''}
 function bracketField(grp){const isPool=grp.format==='pool',splitKey=isPool?'pools':'brackets',mx=maxBrackets(grp.pairs.length),G=Math.max(1,Math.min(grp.opts[splitKey]||1,mx));
-  const w=isPool?'pools':'brackets',hint=mx<MAX_BRACKETS?`Max ${mx} with ${grp.pairs.length} pairs. Up to ${MAX_BRACKETS} ${w} with ${MAX_BRACKETS*2}+ pairs.`:`Up to ${MAX_BRACKETS} ${w}.`;
+  const w=isPool?'pools':'brackets',hint=mx<MAX_BRACKETS?`Max ${mx} with ${grp.pairs.length} ${entName(grp)}s. Up to ${MAX_BRACKETS} ${w} with ${MAX_BRACKETS*2}+ ${entName(grp)}s.`:`Up to ${MAX_BRACKETS} ${w}.`;
   return`<div class="field"><span class="lbl">Number of ${w}</span>${stepper(splitKey,G,1,mx)}<span class="note" style="font-size:11.5px;max-width:200px">${hint}</span></div>`}
 function stepper(k,v,min,max){return`<div class="step"><button data-act="stp" data-k="${k}" data-d="-1" ${v<=min?'disabled':''} aria-label="Decrease">−</button><input id="stp_${k}" data-act="stpin" data-k="${k}" data-min="${min}" data-max="${max}" inputmode="numeric" value="${v}"><button data-act="stp" data-k="${k}" data-d="1" ${v>=max?'disabled':''} aria-label="Increase">+</button></div>`}
 
 function vLive(grp,R){const f=grp.format,ids=grp.pairs.map(p=>p.id),ch=champion(grp,R);let h='';
   /* the podium opens as a pop-up: see vPodiumModal */
   if(grp.data.pools)return h+bracketView(grp,R);
-  if(f==='rr'){h+=`<section class="sec"><h3>Standings <span class="note">${ids.length-1} games each · ranked by wins, head-to-head, +/−, then fewest points allowed</span></h3>${rankTable(grp,'all',tableFor(grp,'all',R),{of:ids.length-1,complete:grp.matches.every(m=>R[m.id].done)})}</section><section class="sec"><h3>Matches</h3>${rounds(grp,grp.matches,R,grp.data.sits)}</section>`}
+  if(f==='rr'){h+=`<section class="sec"><h3>Standings <span class="note">${ids.length-1} games each · ranked by wins, head-to-head, ${setsOn(grp)?'set difference, ':''}+/−, then fewest points allowed</span></h3>${rankTable(grp,'all',tableFor(grp,'all',R),{of:ids.length-1,complete:grp.matches.every(m=>R[m.id].done)})}</section><section class="sec"><h3>Matches</h3>${rounds(grp,grp.matches,R,grp.data.sits)}</section>`}
   if(f==='se'){h+=`<section class="sec"><h3>Bracket</h3>${elim(grp,grp.matches,R,seName,'se')}</section>`}
   if(f==='de')h+=deView(grp,R,grp.matches,'',(t,n,b)=>`<section class="sec"><h3>${t}${n?` <span class="note">${n}</span>`:''}</h3>${b}</section>`);
   if(f==='swiss'){const rd=Math.max(...grp.matches.map(m=>m.round)),cm=grp.matches.filter(m=>m.round===rd),done=cm.every(m=>R[m.id].done);const past=grp.matches.filter(m=>m.round<rd);
@@ -1045,11 +1140,13 @@ function vCourts(){const use=CU,wait=waitingMatches(use),n=S.courts.length,inUse
     ${ui.ctErr?`<div class="err" role="alert" style="margin-bottom:8px">${esc(ui.ctErr)}</div>`:''}
     ${n&&!ui.ctFold?`<div class="cts">${S.courts.map(card).join('')}</div>`:''}</section>`}
 /* Courts screen (TV): every court with its match, live score and timer, plus what is up next */
+/* score for the courts screen: the game score, or each set's score with sets on */
+const csScore=(g,sv,i)=>teamOn(g)?teamCats(g).concat(sv.cat&&sv.cat.D?['D']:[]).map(c=>{const o=(sv.cat||{})[c]||{};const v=setsOn(g)&&c!=='D'?(Array.isArray(o.sets)?o.sets.filter(x=>x&&(x[0]!=null||x[1]!=null)).map(x=>x[i]??'–').join('/'):''):((i?o.b:o.a)??'');return v===''?'':`<small>${c}</small>${v}`}).filter(Boolean).join(' · '):setsOn(g)?(Array.isArray(sv.sets)?sv.sets.filter(x=>x&&(x[0]!=null||x[1]!=null)).map(x=>x[i]??'–').join(' · '):''):((i?sv.b:sv.a)??'');
 function courtsScreen(){if(!Array.isArray(S.courts))S.courts=[];const use=courtUse(),wait=waitingMatches(use);
   const tile=c=>{const u=use[c.id],lab=esc(courtLabel(c.name));if(!u)return`<div class="cs-tile"><div class="cs-ct">${lab}</div><div class="cs-free">Available</div></div>`;
     const sv=(u.m.s&&u.m.s.pa===u.r.a&&u.m.s.pb===u.r.b)?u.m.s:{};
     return`<div class="cs-tile on"><div class="cs-top"><div class="cs-ct">${lab}</div><div class="cs-timer" data-t0="${u.m.startedAt}">${clockFmt(Date.now()-u.m.startedAt)}</div></div><div class="cs-meta">${esc(u.g.name)} · ${esc(u.m.label)}</div>
-      <div class="cs-team"><span>${esc(pairName(u.g,u.r.a))}</span><b>${sv.a??''}</b></div><div class="cs-vs">vs</div><div class="cs-team"><span>${esc(pairName(u.g,u.r.b))}</span><b>${sv.b??''}</b></div></div>`};
+      <div class="cs-team"><span>${esc(pairName(u.g,u.r.a))}</span><b>${csScore(u.g,sv,0)}</b></div><div class="cs-vs">vs</div><div class="cs-team"><span>${esc(pairName(u.g,u.r.b))}</span><b>${csScore(u.g,sv,1)}</b></div></div>`};
   return`<div class="cs"><header class="cs-head"><div><div class="cs-ev">${esc(S.name||'')}</div><h1>Courts</h1></div><div class="cs-clock" data-clock>${new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</div></header>
     ${S.courts.length?`<div class="cs-grid">${S.courts.map(tile).join('')}</div>`:'<p class="cs-empty">No courts yet. Add courts on the Tournament Desk.</p>'}
     ${wait.length?`<div class="cs-next"><b>Up next</b><div class="cs-nl">${wait.slice(0,6).map(x=>`<span><i>${esc(x.g.name)} · ${esc(x.m.label)}</i>${esc(pairName(x.g,x.r.a))} vs ${esc(pairName(x.g,x.r.b))}</span>`).join('')}</div></div>`:''}</div>`}
@@ -1138,7 +1235,7 @@ function bracketView(grp,R){const word=grp.format==='pool'?'Pool':'Bracket',po=h
   return h+'</section>'}
 function vMain(){const grp=cur();if(!grp)return'';prep(grp);const R=resolve(grp),ch=grp.status==='live'&&champion(grp,R);
   const gtxt=grp.format==='rr'&&hasBrackets(grp)?` · ${grp.opts.brackets||1} bracket${(grp.opts.brackets||1)>1?'s':''}${grp.opts.rrPlayoff?' + play-off':''}`:'';
-  return`<div class="head"><div><div class="eyebrow">${FORMATS[grp.format].name}${gtxt} · ${grp.pairs.length} pairs · games to ${grp.gameTo}${grp.winBy?', win by 2':''}</div><h2>${esc(grp.name)} <span class="pill ${grp.status==='live'?(ch?'doneP':'live'):''}">${grp.status==='setup'?'Setup':ch?'Complete':'Live'}</span></h2></div>
+  return`<div class="head"><div><div class="eyebrow">${FORMATS[grp.format].name}${gtxt} · ${grp.pairs.length} ${entName(grp)}s · ${teamOn(grp)?`team matches (${teamCats(grp).map(c=>CAT_NAME[c]).join(' + ')}) · `:''}${setsOn(grp)?`race to ${raceTo(grp)} sets, each to ${grp.gameTo}`:`games to ${grp.gameTo}`}${grp.winBy?', win by 2':''}</div><h2>${esc(grp.name)} <span class="pill ${grp.status==='live'?(ch?'doneP':'live'):''}">${grp.status==='setup'?'Setup':ch?'Complete':'Live'}</span></h2></div>
   <div class="row" style="gap:8px;align-items:center">${grp.status==='live'?`<label class="toggle podtog"><input type="checkbox" id="pod_${grp.id}" data-act="podium" ${ui.podium===grp.id||podWinOpen(grp.id)?'checked':''}> Winners podium</label>`:''}${grp.status==='live'?cbtn('tosetup','Back to setup','ghost danger'):''}${S.groups.length>1?cbtn('delgrp','Delete group','ghost danger'):''}</div></div>
   ${grp.status==='setup'?vSetup(grp):vLive(grp,R)}`}
 
@@ -1164,6 +1261,7 @@ function commit(){ui.toast='';save();render()}
 function setStep(grp,k,v){v=Math.round(v);if(isNaN(v))return;
   if(k==='pairs'){v=Math.max(2,Math.min(64,v));if(v>grp.pairs.length)grp.pairs.push(...mkPairs(v-grp.pairs.length,grp.pairs.length));else grp.pairs.length=v;return}
   if(k==='swissRounds')v=Math.max(1,Math.min(grp.pairs.length-1,v));
+  else if(k==='raceTo')v=Math.max(2,Math.min(4,v));
   else if(k==='qfCount'){v=Math.max(2,Math.min(Math.floor(grp.pairs.length/2),v));grp.data.qfManual=null}
   else v=Math.max(1,v);
   grp.opts[k]=v}
@@ -1231,12 +1329,17 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-act]');if(
       const ok=()=>{if(msg)msg.textContent='Copied.'};const fb=()=>{ta.focus();ta.select();if(msg)msg.textContent='Selected. Press Ctrl+C or ⌘C to copy.'};
       try{navigator.clipboard.writeText(ta.value).then(ok,fb)}catch(err){fb()}return}
     case'restore':{const v=document.getElementById('bk_in').value.trim();try{const d=JSON.parse(v);if(!d||!(Array.isArray(d.groups)||Array.isArray(d.brackets)))throw 0;S=migrate(d);if(!S.groups.length)throw 0;S.active=S.active||S.groups[0].id;ui.backup=false}catch(err){ui.restoreErr='That text is not a valid backup. Copy the whole backup and paste it again.'}break}
-    case'gfreset':case'winby':case'rrpo':case'bronze':case'podium':return;
+    case'gfreset':case'winby':case'rrpo':case'bronze':case'podium':case'setsopt':case'teamopt':case'catopt':return;
+    case'rtab':ui.rtab=ui.rtab||{};ui.rtab[t.dataset.k]=t.dataset.v;render();return;
   }
   commit()});
 document.addEventListener('input',e=>{const t=e.target,act=t.dataset&&t.dataset.act;if(!act)return;const grp=cur();
   if(act==='score'){t.value=t.value.replace(/\D/g,'').slice(0,2);const m=grp.matches.find(x=>x.id===t.dataset.m);if(!m)return;const R=resolve(grp),r=R[m.id];
-    if(!m.s||m.s.pa!==r.a||m.s.pb!==r.b)m.s={a:null,b:null,pa:r.a,pb:r.b};m.s[t.dataset.side]=t.value===''?null:+t.value;
+    if(!m.s||m.s.pa!==r.a||m.s.pb!==r.b)m.s={a:null,b:null,pa:r.a,pb:r.b};
+    let o=m.s;if(t.dataset.cat){m.s.cat=m.s.cat||{};o=m.s.cat[t.dataset.cat]=m.s.cat[t.dataset.cat]||{a:null,b:null}}
+    if(t.dataset.k!=null){const k=+t.dataset.k;if(!Array.isArray(o.sets))o.sets=[];while(o.sets.length<=k)o.sets.push([null,null]);o.sets[k][t.dataset.side==='a'?0:1]=t.value===''?null:+t.value;
+      while(o.sets.length&&o.sets[o.sets.length-1][0]==null&&o.sets[o.sets.length-1][1]==null)o.sets.pop()}
+    else o[t.dataset.side]=t.value===''?null:+t.value;
     if(m.courtId){const r2=resolve(grp)[m.id];if(r2.done){if(!m.finishedAt)m.finishedAt=Date.now()}else{delete m.finishedAt;const u=courtUse()[m.courtId];if(u&&u.m!==m)assignCourt(grp.id,m.id,'')}}
     commit();return}
   if(act==='pname'){const p=grp.pairs.find(x=>x.id===t.dataset.id);if(p)p.name=t.value;commit();return}
@@ -1245,6 +1348,11 @@ document.addEventListener('input',e=>{const t=e.target,act=t.dataset&&t.dataset.
 document.addEventListener('change',e=>{const t=e.target,act=t.dataset&&t.dataset.act;if(!act)return;const grp=cur();
   if(act==='evdate'){S.date=t.value;save();return}
   if(act==='winby'){grp.winBy=t.checked;commit();return}
+  if(act==='teamopt'){grp.opts.team=t.checked;if(t.checked&&!(grp.opts.cats||[]).length)grp.opts.cats=['M','W'];
+    grp.pairs.forEach((p,i)=>{if(t.checked&&p.name===`Pair ${i+1}`)p.name=`Team ${i+1}`;if(!t.checked&&p.name===`Team ${i+1}`)p.name=`Pair ${i+1}`});commit();return}
+  if(act==='catopt'){const c=t.dataset.v,cur0=teamCats(grp).slice();let nx=t.checked?[...new Set([...cur0,c])]:cur0.filter(x=>x!==c);
+    if(!nx.length){t.checked=true;return}grp.opts.cats=['M','W','X'].filter(x=>nx.includes(x));commit();return}
+  if(act==='setsopt'){grp.opts.sets=t.checked;if(!grp.opts.raceTo)grp.opts.raceTo=2;commit();return}
   if(act==='gfreset'){grp.opts.gfReset=t.checked;commit();return}
   if(act==='rrpo'){grp.opts.rrPlayoff=t.checked;if(t.checked&&(grp.opts.brackets||1)<2&&grp.pairs.length>=4)grp.opts.brackets=2;commit();return}
   if(act==='bronze'){grp.opts.bronze=t.checked;commit();return}
